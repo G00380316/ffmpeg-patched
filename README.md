@@ -7,7 +7,7 @@ modify a library and use their own build of it.
 
 | Framework | Library | Source |
 | --- | --- | --- |
-| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the five changes below, and dav1d 1.5.4 linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
+| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the six changes below, and dav1d 1.5.4 linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
 | `GPlayerFriBidiBinary.framework` | GNU FriBidi 1.0.16, unmodified | `build-fribidi.sh` (fetches the release) |
 
 ## What is here
@@ -17,7 +17,7 @@ modify a library and use their own build of it.
   (`https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz`, SHA-256
   `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`)
   unchanged, and each following commit applies one patch.
-- `patches/` holds the five patches and `manifest.json`, which records for
+- `patches/` holds the six patches and `manifest.json`, which records for
   each the file it changes and the SHA-256 of the patch, of that file as
   released and of the file once patched.
 - `build-ffmpeg.sh` and `build-fribidi.sh` build the frameworks.
@@ -25,8 +25,10 @@ modify a library and use their own build of it.
 
 ## The changes to FFmpeg
 
-All five are in libavformat, and each applies with `patch -p1 --fuzz=0` to the
-released file.
+All six are in libavformat, and each applies with `patch -p1 --fuzz=0` to the
+released file, but the sixth, which applies to the fourth's
+`libavformat/matroskadec.c`: a file two patches change is changed by them in
+turn, in the manifest's order, and holds the last one's result.
 
 1. **`hls-retain-initialization.patch`** (`libavformat/hls.c`). Retain bounded
    HLS initialization maps; use consistent seek/packet timestamp rounding;
@@ -80,6 +82,14 @@ released file.
    which 9.0 never read and an independent frame without it cleared on every
    packet; and count the dependent substreams' rate in `data_rate`. 7.1 and
    dependent-substream Atmos were otherwise described as 5.1.
+
+6. **`matroska-skip-attachments.patch`** (`libavformat/matroskadec.c`, after
+   `matroska-chapter-languages.patch`). Give the Matroska demuxer a
+   `skip_attachments` option, off by default, for a reader that never shows a
+   file's attached fonts: each attached file but a picture is passed over
+   unread, still a stream of its name and type without its data, so every
+   stream keeps its index. Matroska reads every attached file whole as the file
+   opens, before its first packet.
 
 ## Building
 
