@@ -157,12 +157,26 @@ prepare_sources() {
         FFMPEG_SOURCE="$ROOT/ffmpeg"
         [ ! -f "$FFMPEG_SOURCE/config.h" ] || die 'ffmpeg/ has been configured in place; clean it first'
     fi
-    # Every patched file must match its recorded checksum.
-    INDEX=0
-    while TARGET=$(plutil -extract "patches.$INDEX.target" raw -o - "$ROOT/patches/manifest.json" 2>/dev/null); do
-        EXPECTED=$(plutil -extract "patches.$INDEX.patched_sha256" raw -o - "$ROOT/patches/manifest.json")
-        [ "$(sha256 "$FFMPEG_SOURCE/$TARGET")" = "$EXPECTED" ] || die "$TARGET is not the patched source"
-        INDEX=$((INDEX + 1))
+    # Every patched file must match the checksum its last patch records: a
+    # file two patches change is changed by them in turn, in the manifest's
+    # order, each from what the one before made of it.
+    COUNT=0
+    while plutil -extract "patches.$COUNT.target" raw -o - "$ROOT/patches/manifest.json" >/dev/null 2>&1; do
+        COUNT=$((COUNT + 1))
+    done
+    CHECKED=' '
+    INDEX=$((COUNT - 1))
+    while [ "$INDEX" -ge 0 ]; do
+        TARGET=$(plutil -extract "patches.$INDEX.target" raw -o - "$ROOT/patches/manifest.json")
+        case $CHECKED in
+            *" $TARGET "*) ;;
+            *)
+                EXPECTED=$(plutil -extract "patches.$INDEX.patched_sha256" raw -o - "$ROOT/patches/manifest.json")
+                [ "$(sha256 "$FFMPEG_SOURCE/$TARGET")" = "$EXPECTED" ] || die "$TARGET is not the patched source"
+                CHECKED="$CHECKED$TARGET "
+                ;;
+        esac
+        INDEX=$((INDEX - 1))
     done
 }
 
