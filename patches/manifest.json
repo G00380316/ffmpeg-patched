@@ -31,6 +31,13 @@
       "patched_sha256": "f1fb4d3b63d9539a3ce2ba7455d4fa2db35a0f5de0aee59f327da2f49ffbfbb3"
     },
     {
+      "name": "matroska-skip-attachments.patch",
+      "target": "libavformat/matroskadec.c",
+      "patch_sha256": "d58674d5381148d8889d4a19345587bfba5dcdababe688645c5a9c7c029c315b",
+      "upstream_sha256": "f1fb4d3b63d9539a3ce2ba7455d4fa2db35a0f5de0aee59f327da2f49ffbfbb3",
+      "patched_sha256": "bd8dc135938db375b859f1aced7a30028affcd75608567d0e433fa09ead24369"
+    },
+    {
       "name": "movenc-eac3-dependent-substreams.patch",
       "target": "libavformat/movenc.c",
       "patch_sha256": "e1fa01bccffac680f9d7a57d2853bc3a56007cfc9c271ec95b8e9318596d5978",

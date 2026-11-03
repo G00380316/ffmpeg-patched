@@ -450,6 +450,9 @@ typedef struct MatroskaDemuxContext {
 
     /* Bandwidth value for WebM DASH Manifest */
     int bandwidth;
+
+    /* Leave each attached file but a picture unread (skip_attachments). */
+    int skip_attachments;
 } MatroskaDemuxContext;
 
 #define CHILD_OF(parent) { .def = { .n = parent } }
@@ -1268,6 +1271,15 @@ static MatroskaLevel1Element *matroska_find_level1_elem(MatroskaDemuxContext *ma
     return elem;
 }
 
+/* Whether an attached file is a picture, as its type says. */
+static int matroska_attachment_is_picture(const MatroskaAttachment *attachment)
+{
+    for (int i = 0; attachment->mime && mkv_image_mime_tags[i].id != AV_CODEC_ID_NONE; i++)
+        if (av_strstart(attachment->mime, mkv_image_mime_tags[i].str, NULL))
+            return 1;
+    return 0;
+}
+
 static int ebml_parse(MatroskaDemuxContext *matroska,
                       EbmlSyntax *syntax, void *data)
 {
@@ -1488,6 +1500,18 @@ static int ebml_parse(MatroskaDemuxContext *matroska,
 
         if (!data && length != EBML_UNKNOWN_LENGTH)
             goto skip;
+        /* An attached file's data is passed over, unread, where the caller
+         * asks (skip_attachments): its name and type are still read, and its
+         * size is kept with no data, which says it was passed over. A
+         * picture, small and the file's cover, is read as before, where its
+         * type has come first, as muxers write it. */
+        if (syntax->id == MATROSKA_ID_FILEDATA && matroska->skip_attachments &&
+            length != EBML_UNKNOWN_LENGTH &&
+            !matroska_attachment_is_picture(
+                (const MatroskaAttachment *)((char *)data - syntax->data_offset))) {
+            ((EbmlBin *)data)->size = length;
+            goto skip;
+        }
     }
 
     switch (syntax->type) {
@@ -3519,8 +3543,14 @@ static int matroska_read_header(AVFormatContext *s)
 
     attachments = attachments_list->elem;
     for (j = 0; j < attachments_list->nb_elem; j++) {
+        /* A file passed over on purpose -- its size kept, with no data --
+         * is still a stream, of its name and type without its data, so
+         * every stream keeps the index it has when the files are read; one
+         * with no data in the file is left out, as it is then. */
+        int unread = matroska->skip_attachments && !attachments[j].bin.data &&
+                     attachments[j].bin.size > 0;
         if (!(attachments[j].filename && attachments[j].mime &&
-              attachments[j].bin.data && attachments[j].bin.size > 0)) {
+              (unread || (attachments[j].bin.data && attachments[j].bin.size > 0)))) {
             av_log(matroska->ctx, AV_LOG_ERROR, "incomplete attachment\n");
         } else {
             AVStream *st = avformat_new_stream(s, NULL);
@@ -3532,7 +3562,7 @@ static int matroska_read_header(AVFormatContext *s)
                 av_dict_set(&st->metadata, "title", attachments[j].description, 0);
             st->codecpar->codec_id   = AV_CODEC_ID_NONE;
 
-            for (i = 0; mkv_image_mime_tags[i].id != AV_CODEC_ID_NONE; i++) {
+            for (i = 0; !unread && mkv_image_mime_tags[i].id != AV_CODEC_ID_NONE; i++) {
                 if (av_strstart(attachments[j].mime, mkv_image_mime_tags[i].str, NULL)) {
                     st->codecpar->codec_id = mkv_image_mime_tags[i].id;
                     break;
@@ -3547,10 +3577,12 @@ static int matroska_read_header(AVFormatContext *s)
                     return res;
             } else {
                 st->codecpar->codec_type = AVMEDIA_TYPE_ATTACHMENT;
-                if (ff_alloc_extradata(st->codecpar, attachments[j].bin.size))
-                    break;
-                memcpy(st->codecpar->extradata, attachments[j].bin.data,
-                       attachments[j].bin.size);
+                if (!unread) {
+                    if (ff_alloc_extradata(st->codecpar, attachments[j].bin.size))
+                        break;
+                    memcpy(st->codecpar->extradata, attachments[j].bin.data,
+                           attachments[j].bin.size);
+                }
 
                 for (i = 0; mkv_mime_tags[i].id != AV_CODEC_ID_NONE; i++) {
                     if (av_strstart(attachments[j].mime, mkv_mime_tags[i].str, NULL)) {
@@ -5068,11 +5100,26 @@ const FFInputFormat ff_webm_dash_manifest_demuxer = {
 };
 #endif
 
+static const AVOption matroska_options[] = {
+    { "skip_attachments", "leave attached files but pictures unread: each is a stream of its name and type, without its data",
+      offsetof(MatroskaDemuxContext, skip_attachments), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1,
+      AV_OPT_FLAG_DECODING_PARAM },
+    { NULL },
+};
+
+static const AVClass matroska_class = {
+    .class_name = "Matroska / WebM demuxer",
+    .item_name  = av_default_item_name,
+    .option     = matroska_options,
+    .version    = LIBAVUTIL_VERSION_INT,
+};
+
 const FFInputFormat ff_matroska_demuxer = {
     .p.name         = "matroska,webm",
     .p.long_name    = NULL_IF_CONFIG_SMALL("Matroska / WebM"),
     .p.extensions   = "mkv,mk3d,mka,mks,webm",
     .p.mime_type    = "audio/webm,audio/x-matroska,video/webm,video/x-matroska",
+    .p.priv_class   = &matroska_class,
     .priv_data_size = sizeof(MatroskaDemuxContext),
     .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
     .read_probe     = matroska_probe,
