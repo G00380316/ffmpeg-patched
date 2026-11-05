@@ -54,6 +54,11 @@ typedef struct Libdav1dContext {
     int apply_grain;
     int operating_point;
     int all_layers;
+
+    /* Film grain is applied here as each frame is output, rather than by
+     * dav1d, so that a frame before skip_grain_before goes out without it. */
+    int grain_in_wrapper;
+    int64_t skip_grain_before;
 } Libdav1dContext;
 
 static const enum AVPixelFormat pix_fmt[][3] = {
@@ -220,6 +225,10 @@ static av_cold int libdav1d_init(AVCodecContext *c)
         s.apply_grain = dav1d->apply_grain;
     else
         s.apply_grain = !(c->export_side_data & AV_CODEC_EXPORT_DATA_FILM_GRAIN);
+    /* Applied with dav1d's own dav1d_apply_grain() as each frame is output,
+     * as dav1d itself would apply it, on its threads. */
+    dav1d->grain_in_wrapper = s.apply_grain;
+    s.apply_grain = 0;
 
     s.all_layers = dav1d->all_layers;
     if (dav1d->operating_point >= 0)
@@ -387,6 +396,23 @@ static int libdav1d_receive_frame(AVCodecContext *c, AVFrame *frame)
         return res;
 
     av_assert0(p->data[0] && p->allocator_data);
+
+    if (dav1d->grain_in_wrapper && p->frame_hdr->film_grain.present) {
+        const AVPacket *grain_pkt = (const AVPacket *)p->m.user_data.data;
+        /* A frame decoded only to reach a seek's target is never shown, and
+         * goes out without its grain. */
+        if (dav1d->skip_grain_before == AV_NOPTS_VALUE || !grain_pkt ||
+            grain_pkt->pts == AV_NOPTS_VALUE ||
+            grain_pkt->pts >= dav1d->skip_grain_before) {
+            Dav1dPicture grained = { 0 };
+
+            res = dav1d_apply_grain(dav1d->c, &grained, p);
+            dav1d_picture_unref(p);
+            if (res < 0)
+                return res;
+            *p = grained;
+        }
+    }
 
     // This requires the custom allocator above
     frame->buf[0] = av_buffer_ref(p->allocator_data);
@@ -592,6 +618,7 @@ static const AVOption libdav1d_options[] = {
     { "filmgrain", "Apply Film Grain", OFFSET(apply_grain), AV_OPT_TYPE_BOOL, { .i64 = -1 }, -1, 1, VD | AV_OPT_FLAG_DEPRECATED },
     { "oppoint",  "Select an operating point of the scalable bitstream", OFFSET(operating_point), AV_OPT_TYPE_INT, { .i64 = -1 }, -1, 31, VD },
     { "alllayers", "Output all spatial layers", OFFSET(all_layers), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VD },
+    { "skip_grain_before", "Output frames whose packet timestamp is before this one without film grain, as a seek's frames before its target are", OFFSET(skip_grain_before), AV_OPT_TYPE_INT64, { .i64 = AV_NOPTS_VALUE }, INT64_MIN, INT64_MAX, VD | AV_OPT_FLAG_RUNTIME_PARAM },
     { NULL }
 };
 

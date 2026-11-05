@@ -43,6 +43,13 @@
       "patch_sha256": "e1fa01bccffac680f9d7a57d2853bc3a56007cfc9c271ec95b8e9318596d5978",
       "upstream_sha256": "f4303c1c2313c590919ddcdcfac41ab1fc3d78c9a8a032462d6d83f6e767bea7",
       "patched_sha256": "2f28843e1d10d76ff6586d92d1746ac27f3c05c059b78c8495786431b3a9c454"
+    },
+    {
+      "name": "dav1d-skip-grain.patch",
+      "target": "libavcodec/libdav1d.c",
+      "patch_sha256": "cee839026f9d8957489ee7f18e410b2743d51029b7d9e0307e331781089a2bf9",
+      "upstream_sha256": "69ac754b8e3860a5db281ba0929fc9ca6e82cf75acecf67babe5a1b38782b1a2",
+      "patched_sha256": "617e313cd4c8b652a48c6c895b3d46c14c7d9854ed8045a8eb1e9dc392a8a993"
     }
   ]
 }
