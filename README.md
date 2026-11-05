@@ -17,7 +17,7 @@ modify a library and use their own build of it.
   (`https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz`, SHA-256
   `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`)
   unchanged, and each following commit applies one patch.
-- `patches/` holds the six patches and `manifest.json`, which records for
+- `patches/` holds the seven patches and `manifest.json`, which records for
   each the file it changes and the SHA-256 of the patch, of that file as
   released and of the file once patched.
 - `build-ffmpeg.sh` and `build-fribidi.sh` build the frameworks.
@@ -25,10 +25,10 @@ modify a library and use their own build of it.
 
 ## The changes to FFmpeg
 
-All six are in libavformat, and each applies with `patch -p1 --fuzz=0` to the
-released file, but the sixth, which applies to the fourth's
-`libavformat/matroskadec.c`: a file two patches change is changed by them in
-turn, in the manifest's order, and holds the last one's result.
+Six are in libavformat and the seventh in libavcodec. Each applies with
+`patch -p1 --fuzz=0` to the released file, but the sixth, which applies to the
+fourth's `libavformat/matroskadec.c`: a file two patches change is changed by
+them in turn, in the manifest's order, and holds the last one's result.
 
 1. **`hls-retain-initialization.patch`** (`libavformat/hls.c`). Retain bounded
    HLS initialization maps; use consistent seek/packet timestamp rounding;
@@ -90,6 +90,14 @@ turn, in the manifest's order, and holds the last one's result.
    unread, still a stream of its name and type without its data, so every
    stream keeps its index. Matroska reads every attached file whole as the file
    opens, before its first packet.
+
+7. **`dav1d-skip-grain.patch`** (`libavcodec/libdav1d.c`). Apply AV1 film grain
+   in the dav1d wrapper as each frame is output, with dav1d's own
+   `dav1d_apply_grain()` on its threads, rather than inside dav1d; and give the
+   wrapper a `skip_grain_before` option, settable while decoding, below which a
+   frame's packet timestamp sends it out without grain: a seek's frames before
+   its target are never shown. The `filmgrain` option and exported film-grain
+   side data keep their meaning.
 
 ## Building
 
