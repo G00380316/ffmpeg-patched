@@ -50,6 +50,13 @@
       "patch_sha256": "cee839026f9d8957489ee7f18e410b2743d51029b7d9e0307e331781089a2bf9",
       "upstream_sha256": "69ac754b8e3860a5db281ba0929fc9ca6e82cf75acecf67babe5a1b38782b1a2",
       "patched_sha256": "617e313cd4c8b652a48c6c895b3d46c14c7d9854ed8045a8eb1e9dc392a8a993"
+    },
+    {
+      "name": "slicethread-worker-qos.patch",
+      "target": "libavutil/slicethread.c",
+      "patch_sha256": "4c248fc17de92aabe8a9a3f9b79f31ead8e76b3841e8deb7b290dfa9eafb71dd",
+      "upstream_sha256": "d791762600a48fc813f451a5fa5c9739c9b0c08749a9f1cae994a3f12bf44255",
+      "patched_sha256": "f8b38646ecf6c276958111765c6494ba83c12660e411a524d942965a102012df"
     }
   ]
 }

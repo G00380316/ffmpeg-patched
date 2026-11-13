@@ -1,0 +1,40 @@
+--- a/libavutil/slicethread.c
++++ b/libavutil/slicethread.c
+@@ -23,6 +23,28 @@
+ #include "mem.h"
+ #include "thread.h"
+ #include "avassert.h"
++
++#if defined(__APPLE__)
++#include <pthread.h>
++#include <pthread/qos.h>
++/* Decode workers run at the user-interactive QoS on Apple platforms.
++ * A thread never takes its creator's: made at the default class, a 4K
++ * decode lost an Apple TV's cores to whatever else ran and fell to 22
++ * pictures a second. */
++static int create_worker_thread(pthread_t *thread, void *(*routine)(void *), void *arg)
++{
++    pthread_attr_t attr;
++    int ret = pthread_attr_init(&attr);
++    if (ret)
++        return ret;
++    pthread_attr_set_qos_class_np(&attr, QOS_CLASS_USER_INTERACTIVE, 0);
++    ret = pthread_create(thread, &attr, routine, arg);
++    pthread_attr_destroy(&attr);
++    return ret;
++}
++#else
++#define create_worker_thread(thread, routine, arg) pthread_create(thread, NULL, routine, arg)
++#endif
+ 
+ #define MAX_AUTO_THREADS 16
+ 
+@@ -170,7 +192,7 @@
+         pthread_mutex_lock(&w->mutex);
+         w->done = 0;
+ 
+-        if (ret = pthread_create(&w->thread, NULL, thread_worker, w)) {
++        if (ret = create_worker_thread(&w->thread, thread_worker, w)) {
+             ctx->nb_threads = main_func ? i : i + 1;
+             pthread_mutex_unlock(&w->mutex);
+             pthread_cond_destroy(&w->cond);
