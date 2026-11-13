@@ -7,7 +7,7 @@ modify a library and use their own build of it.
 
 | Framework | Library | Source |
 | --- | --- | --- |
-| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the six changes below, and dav1d 1.5.4 linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
+| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the nine changes below, and dav1d 1.5.4 with one, linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
 | `GPlayerFriBidiBinary.framework` | GNU FriBidi 1.0.16, unmodified | `build-fribidi.sh` (fetches the release) |
 
 ## What is here
@@ -17,15 +17,17 @@ modify a library and use their own build of it.
   (`https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz`, SHA-256
   `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`)
   unchanged, and each following commit applies one patch.
-- `patches/` holds the seven patches and `manifest.json`, which records for
-  each the file it changes and the SHA-256 of the patch, of that file as
-  released and of the file once patched.
+- `patches/` holds the nine FFmpeg patches and `manifest.json`, which records
+  for each the file it changes and the SHA-256 of the patch, of that file as
+  released and of the file once patched; and the one dav1d patch, with
+  `dav1d-manifest.json` recording the same for it.
 - `build-ffmpeg.sh` and `build-fribidi.sh` build the frameworks.
 - `LICENSE` and `licenses/` hold the licence pointers and texts.
 
 ## The changes to FFmpeg
 
-Six are in libavformat and the seventh in libavcodec. Each applies with
+Six are in libavformat, the seventh and ninth in libavcodec and the eighth in
+libavutil. Each applies with
 `patch -p1 --fuzz=0` to the released file, but the sixth, which applies to the
 fourth's `libavformat/matroskadec.c`: a file two patches change is changed by
 them in turn, in the manifest's order, and holds the last one's result.
@@ -98,6 +100,25 @@ them in turn, in the manifest's order, and holds the last one's result.
    frame's packet timestamp sends it out without grain: a seek's frames before
    its target are never shown. The `filmgrain` option and exported film-grain
    side data keep their meaning.
+8. **`slicethread-worker-qos.patch`** (`libavutil/slicethread.c`). On Apple
+   platforms, create slice-thread workers with the user-interactive
+   quality-of-service class set on their thread attributes. A thread does not
+   take its creator's class, and at the default one a software decode lost the
+   device's cores to whatever else ran.
+9. **`frame-thread-worker-qos.patch`** (`libavcodec/pthread_frame.c`). On Apple
+   platforms, create frame-thread workers with the same user-interactive
+   class, for the same reason.
+
+## The change to dav1d
+
+dav1d is under the BSD 2-Clause licence (`licenses/`); its change is published
+for completeness. `build-ffmpeg.sh` extracts the verified 1.5.4 release afresh
+for each build and applies it with `patch -p1 --fuzz=0`, checking the patch and
+the patched file against `patches/dav1d-manifest.json`.
+
+1. **`dav1d-worker-qos.patch`** (`src/lib.c`). On Apple platforms, create
+   dav1d's worker threads with the user-interactive quality-of-service class,
+   for the same reason as the two thread patches above.
 
 ## Building
 
@@ -122,7 +143,8 @@ builds from the verified release tarball with `patches/` applied instead of
 from `ffmpeg/`. dav1d 1.5.4 is fetched from
 `https://code.videolan.org/videolan/dav1d/-/archive/1.5.4/dav1d-1.5.4.tar.bz2`
 and checked against SHA-256
-`2abfb0c89212e6e4733a54e0ae509ec00a5b845a6360946f918806e14aedb011`; FriBidi
+`2abfb0c89212e6e4733a54e0ae509ec00a5b845a6360946f918806e14aedb011`, then
+patched as above; FriBidi
 1.0.16 from
 `https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz`,
 SHA-256 `1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c`.
