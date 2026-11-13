@@ -1,0 +1,25 @@
+--- a/src/lib.c
++++ b/src/lib.c
+@@ -29,6 +29,9 @@
+ #include "vcs_version.h"
+ 
+ #include <errno.h>
++#if defined(__APPLE__)
++#include <pthread/qos.h>
++#endif
+ #include <string.h>
+ 
+ #if defined(__linux__) && HAVE_DLSYM
+@@ -161,6 +164,12 @@
+     size_t stack_size = 1024 * 1024 + get_stack_size_internal(&thread_attr);
+ 
+     pthread_attr_setstacksize(&thread_attr, stack_size);
++#if defined(__APPLE__)
++    /* Its workers run at the user-interactive QoS on Apple platforms.
++     * A thread never takes its creator's: at the default class a 4K film's
++     * decode lost an Apple TV's cores to whatever else ran. */
++    pthread_attr_set_qos_class_np(&thread_attr, QOS_CLASS_USER_INTERACTIVE, 0);
++#endif
+ 
+     Dav1dContext *const c = *c_out = dav1d_alloc_aligned(ALLOC_COMMON_CTX, sizeof(*c), 64);
+     if (!c) goto error;

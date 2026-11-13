@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "source": "dav1d-1.5.4.tar.bz2",
+  "patches": [
+    {
+      "name": "dav1d-worker-qos.patch",
+      "target": "src/lib.c",
+      "patch_sha256": "0ac0ef451bcfafa195c721956cb2c5d950ecb84e87eccaaa5271df2ed132b692",
+      "upstream_sha256": "0f3cf72a63e9bf8393ab47553c98d4631f6350f90c54e560019ce065d71f8608",
+      "patched_sha256": "2f6e823c6cb5ca76555f90d087814309c4b1deaca901827612b2164b5036e39d"
+    }
+  ]
+}

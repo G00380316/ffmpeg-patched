@@ -3,7 +3,8 @@
 # Copyright (c) 2026 G00380316
 #
 # Builds GPlayerFFmpegBinary.xcframework from the patched FFmpeg 9.0.2 in
-# ffmpeg/ and dav1d 1.5.4: one dynamic GPlayerFFmpegBinary.framework per
+# ffmpeg/ and dav1d 1.5.4 with patches/dav1d-manifest.json's patch: one
+# dynamic GPlayerFFmpegBinary.framework per
 # platform variant, interface-compatible with the framework an app ships, so
 # it can replace that framework inside the app (see README.md).
 #
@@ -141,9 +142,20 @@ fetch() {
 prepare_sources() {
     mkdir -p "$WORK/source"
     DAV1D_SOURCE="$WORK/source/dav1d-$DAV1D_VERSION"
-    if [ ! -d "$DAV1D_SOURCE" ]; then
-        tar -xf "$(fetch "$DAV1D_URL" "$DAV1D_SHA256")" -C "$WORK/source"
-    fi
+    # dav1d is the release with patches/dav1d-manifest.json's patches applied,
+    # extracted afresh so each build starts from the release.
+    rm -rf "$DAV1D_SOURCE"
+    tar -xf "$(fetch "$DAV1D_URL" "$DAV1D_SHA256")" -C "$WORK/source"
+    INDEX=0
+    while PATCH_NAME=$(plutil -extract "patches.$INDEX.name" raw -o - "$ROOT/patches/dav1d-manifest.json" 2>/dev/null); do
+        [ "$(sha256 "$ROOT/patches/$PATCH_NAME")" = "$(plutil -extract "patches.$INDEX.patch_sha256" raw -o - "$ROOT/patches/dav1d-manifest.json")" ] || \
+            die "$PATCH_NAME is not the patch its manifest records"
+        (cd "$DAV1D_SOURCE" && patch --batch --forward --fuzz=0 -p1 < "$ROOT/patches/$PATCH_NAME") || die "$PATCH_NAME does not apply"
+        TARGET=$(plutil -extract "patches.$INDEX.target" raw -o - "$ROOT/patches/dav1d-manifest.json")
+        [ "$(sha256 "$DAV1D_SOURCE/$TARGET")" = "$(plutil -extract "patches.$INDEX.patched_sha256" raw -o - "$ROOT/patches/dav1d-manifest.json")" ] || \
+            die "dav1d's $TARGET is not the patched source"
+        INDEX=$((INDEX + 1))
+    done
     if [ "$FROM_TARBALL" = 1 ]; then
         FFMPEG_SOURCE="$WORK/source/ffmpeg-$FFMPEG_VERSION"
         rm -rf "$FFMPEG_SOURCE"
