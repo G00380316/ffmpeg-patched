@@ -101,13 +101,13 @@ configure_flags() {
         --enable-securetransport --enable-libdav1d --enable-libxml2 \
         --disable-appkit --disable-avfoundation --disable-audiotoolbox \
         --disable-videotoolbox --disable-metal --disable-coreimage --disable-opencl \
-        --disable-vulkan --disable-iconv --disable-bzlib --disable-lzma --disable-zlib \
+        --disable-vulkan --disable-iconv --disable-bzlib --disable-lzma --enable-zlib \
         --disable-avdevice --disable-avfilter --enable-avcodec --enable-avformat \
         --enable-swresample --enable-swscale --disable-encoders --disable-muxers \
         --disable-filters --disable-devices \
-        --enable-demuxer=aac,ac3,ass,avi,dash,dts,eac3,flac,flv,hls,matroska,mov,mp3,mpegts,ogg,rtsp,srt,truehd,wav,webvtt \
-        --enable-decoder=aac,aac_latm,ac3,alac,dca,dvbsub,dvdsub,eac3,flac,h264,hevc,libdav1d,mp1,mp1float,mp2,mp2float,mp3,mp3float,mpeg2video,mpeg4,opus,pcm_f32le,pcm_f64le,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pgssub,truehd,vc1,vorbis,vp8,vp9 \
-        --enable-parser=aac,aac_latm,ac3,av1,dca,dvbsub,flac,h264,hevc,mlp,mpeg4video,mpegaudio,mpegvideo,opus,vc1,vorbis,vp8,vp9 \
+        --enable-demuxer=aac,ac3,aiff,amr,ape,asf,ass,avi,caf,dash,dts,dv,eac3,flac,flv,hls,ivf,m4v,matroska,mov,mp3,mpegps,mpegts,mpegvideo,mxf,ogg,rm,rtsp,srt,sup,truehd,vobsub,wav,webvtt,wv \
+        --enable-decoder=aac,aac_latm,ac3,alac,amrnb,amrwb,ape,cook,dca,dnxhd,dvbsub,dvdsub,dvvideo,eac3,flac,flv,h263,h263p,h264,hevc,libdav1d,mjpeg,mp1,mp1float,mp2,mp2float,mp3,mp3float,mpeg1video,mpeg2video,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,opus,pcm_alaw,pcm_bluray,pcm_dvd,pcm_f32be,pcm_f32le,pcm_f64be,pcm_f64le,pcm_mulaw,pcm_s16be,pcm_s16le,pcm_s24be,pcm_s24le,pcm_s32be,pcm_s32le,pcm_s8,pcm_u8,pgssub,prores,ra_144,ra_288,rv10,rv20,rv30,rv40,sipr,theora,truehd,vc1,vorbis,vp6,vp6a,vp6f,vp8,vp9,vvc,wavpack,wmalossless,wmapro,wmav1,wmav2,wmv1,wmv2,wmv3,xsub \
+        --enable-parser=aac,aac_latm,ac3,amr,av1,cook,dca,dnxhd,dvaudio,dvbsub,dvd_nav,dvdsub,flac,h263,h264,hevc,mjpeg,mlp,mpeg4video,mpegaudio,mpegvideo,opus,rv34,sipr,vc1,vorbis,vp3,vp8,vp9,vvc \
         --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split \
         --enable-protocol=crypto,data,file,http,httpproxy,https,rtmp,rtmps,rtp,tcp,tls,udp
     if [ "$PROFILE" = compatibility-remux ]; then
@@ -306,7 +306,7 @@ link_lane() {
         -compatibility_version 1.0.0 -current_version "$FFMPEG_VERSION" \
         -Wl,-exported_symbols_list,"$STAGE/exports.txt" \
         -Wl,-dead_strip -Wl,-headerpad_max_install_names -Wl,-application_extension \
-        -framework CoreFoundation -framework Security -lxml2 \
+        -framework CoreFoundation -framework Security -lxml2 -lz \
         -o "$STAGE/$NAME" > "$STAGE/link.log" 2>&1 || { cat "$STAGE/link.log" >&2; die "linking $SLICE failed"; }
 }
 
