@@ -1,0 +1,40 @@
+--- a/libavcodec/pthread_frame.c
++++ b/libavcodec/pthread_frame.c
+@@ -36,6 +36,28 @@
+ #include "libavutil/refstruct.h"
+ #include "thread.h"
+ #include "threadframe.h"
++
++#if defined(__APPLE__)
++#include <pthread.h>
++#include <pthread/qos.h>
++/* Decode workers run at the user-interactive QoS on Apple platforms.
++ * A thread never takes its creator's: made at the default class, a 4K
++ * decode lost an Apple TV's cores to whatever else ran and fell to 22
++ * pictures a second. */
++static int create_worker_thread(pthread_t *thread, void *(*routine)(void *), void *arg)
++{
++    pthread_attr_t attr;
++    int ret = pthread_attr_init(&attr);
++    if (ret)
++        return ret;
++    pthread_attr_set_qos_class_np(&attr, QOS_CLASS_USER_INTERACTIVE, 0);
++    ret = pthread_create(thread, &attr, routine, arg);
++    pthread_attr_destroy(&attr);
++    return ret;
++}
++#else
++#define create_worker_thread(thread, routine, arg) pthread_create(thread, NULL, routine, arg)
++#endif
+ 
+ #include "libavutil/avassert.h"
+ #include "libavutil/buffer.h"
+@@ -898,7 +920,7 @@
+ 
+     atomic_init(&p->debug_threads, (copy->debug & FF_DEBUG_THREADS) != 0);
+ 
+-    err = AVERROR(pthread_create(&p->thread, NULL, frame_worker_thread, p));
++    err = AVERROR(create_worker_thread(&p->thread, frame_worker_thread, p));
+     if (err < 0)
+         return err;
+     p->thread_init = INITIALIZED;

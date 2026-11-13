@@ -57,6 +57,13 @@
       "patch_sha256": "4c248fc17de92aabe8a9a3f9b79f31ead8e76b3841e8deb7b290dfa9eafb71dd",
       "upstream_sha256": "d791762600a48fc813f451a5fa5c9739c9b0c08749a9f1cae994a3f12bf44255",
       "patched_sha256": "f8b38646ecf6c276958111765c6494ba83c12660e411a524d942965a102012df"
+    },
+    {
+      "name": "frame-thread-worker-qos.patch",
+      "target": "libavcodec/pthread_frame.c",
+      "patch_sha256": "7cbb43e15e8df282c69546ff0746a50e170108a7e34f5b94ba91ca3d2fcb4d61",
+      "upstream_sha256": "ddd66c5b6f10ce88b8eb344cf50dc69b45505af64ab499a3401d31f0c10ceb22",
+      "patched_sha256": "5df709a539975b613a719cb635f9b6bc60d1a14ec91bc27ea150095747471ae8"
     }
   ]
 }
