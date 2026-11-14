@@ -111,7 +111,7 @@ configure_flags() {
         --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split \
         --enable-protocol=crypto,data,file,http,httpproxy,https,rtmp,rtmps,rtp,tcp,tls,udp
     if [ "$PROFILE" = compatibility-remux ]; then
-        printf '%s\n' --disable-iamf --enable-muxer=mp4
+        printf '%s\n' --disable-iamf --enable-muxer=mp4,spdif
     fi
 }
 

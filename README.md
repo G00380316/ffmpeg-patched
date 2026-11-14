@@ -152,7 +152,8 @@ SHA-256 `1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c`.
 FFmpeg is configured with every component off except those the app uses (the
 list is in `configure_flags` in `build-ffmpeg.sh`), with no GPL, nonfree or
 version 3 code. There are two profiles. `compatibility-remux`, the default,
-adds the MP4 muxer (`--disable-iamf --enable-muxer=mp4`); `playback`
+adds the MP4 muxer and the spdif muxer, which packs Dolby, DTS and TrueHD
+sound as IEC 61937 for a receiver (`--disable-iamf --enable-muxer=mp4,spdif`); `playback`
 (`--profile playback`) decodes only. To see which one an app ships:
 
 ```sh
