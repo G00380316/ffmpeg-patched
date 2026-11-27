@@ -64,6 +64,13 @@
       "patch_sha256": "7cbb43e15e8df282c69546ff0746a50e170108a7e34f5b94ba91ca3d2fcb4d61",
       "upstream_sha256": "ddd66c5b6f10ce88b8eb344cf50dc69b45505af64ab499a3401d31f0c10ceb22",
       "patched_sha256": "5df709a539975b613a719cb635f9b6bc60d1a14ec91bc27ea150095747471ae8"
+    },
+    {
+      "name": "id3v2-bounded.patch",
+      "target": "libavformat/id3v2.c",
+      "patch_sha256": "b7f6583c5d95459b9195524afd7945983a117d32865bb55c2bf95d96bfaf6867",
+      "upstream_sha256": "8ace16c6fdd16b296d5a1fbef49e4cf70cc930eb2f040f2a3c8ebe7daedd6205",
+      "patched_sha256": "aa26bb3ab844b5853dc0eed5067b79a1a19291d82f54365522794e3dd877b2ec"
     }
   ]
 }

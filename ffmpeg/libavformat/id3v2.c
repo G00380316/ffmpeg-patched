@@ -45,6 +45,56 @@
 #include "id3v1.h"
 #include "id3v2.h"
 
+/* Bounds on what reading ID3v2 tags allocates and keeps. A tag states its
+ * own sizes, and a few hundred kilobytes of crafted frames could otherwise
+ * have the reader allocate, and keep, hundreds of megabytes before a
+ * demuxer reads a packet. Well-formed tags, an album's covers and a
+ * podcast's chapters among them, are far inside each of them. One read is
+ * every tag stacked at a position; what the dictionary it adds to, and the
+ * context's attached pictures and chapters, already hold counts against it. */
+#define ID3v2_MAX_FRAMES            8192        /* frames a read takes, chapters' frames and what is already kept included */
+#define ID3v2_MAX_CHAPTER_FRAMES    64          /* frames read of one chapter */
+#define ID3v2_MAX_CHAPTER_ID        1024        /* bytes of a chapter's element ID, its end included */
+#define ID3v2_MAX_KEPT_SIZE         (16 << 20)  /* bytes of frames but pictures a read keeps, weighted */
+#define ID3v2_MAX_PICTURE_SIZE      (64 << 20)  /* one APIC or PIC frame */
+#define ID3v2_MAX_PICTURES_PER_TAG  64          /* pictures kept of one tag */
+#define ID3v2_MAX_PICTURES_SIZE     (128 << 20) /* pictures kept by a read, with its context's */
+#define ID3v2_MAX_INFLATED_PICTURE  (16 << 20)  /* a compressed picture, decompressed */
+#define ID3v2_MAX_INFLATED_OTHER    (1 << 20)   /* any other compressed frame, decompressed */
+#define ID3v2_MAX_INFLATE_RATIO     64          /* decompressed bytes per compressed byte */
+#define ID3v2_MAX_INFLATED_TOTAL    (32 << 20)  /* every compressed frame of a read */
+
+/* What one read has taken against those bounds. */
+typedef struct ID3v2Budget {
+    int64_t input_end;     /* where the input ends, or -1 where not known */
+    int64_t pictures_size; /* bytes of pictures kept, the context's included */
+    int64_t inflated_size; /* bytes of compressed frames decompressed */
+    int64_t kept_size;     /* bytes of other frames kept, weighted, the dictionary's included */
+    int     frames;        /* frames taken, the dictionary's entries included */
+} ID3v2Budget;
+
+/**
+ * Return what keeping size bytes of a frame other than a picture costs: its
+ * text widens to at most twice its size as UTF-8, and PRIV data to four
+ * times, as ff_id3v2_parse_priv_dict escapes it.
+ */
+static int64_t kept_cost(const char *tag, int64_t size)
+{
+    return size * (!memcmp(tag, "PRI", 3) ? 4 : 2);
+}
+
+/**
+ * Take cost from the budget's kept bytes. Return 0, taking nothing, where
+ * it is not left.
+ */
+static int take_kept(ID3v2Budget *budget, int64_t cost)
+{
+    if (cost > ID3v2_MAX_KEPT_SIZE - budget->kept_size)
+        return 0;
+    budget->kept_size += cost;
+    return 1;
+}
+
 const AVMetadataConv ff_id3v2_34_metadata_conv[] = {
     { "TALB", "album"        },
     { "TCOM", "composer"     },
@@ -479,7 +529,8 @@ static void list_append(ID3v2ExtraMeta *new_elem, ExtraMetaList *list)
  * Parse GEOB tag into a ID3v2ExtraMetaGEOB struct.
  */
 static void read_geobtag(AVFormatContext *s, AVIOContext *pb, int taglen,
-                         const char *tag, ExtraMetaList *extra_meta, int isv34)
+                         const char *tag, ExtraMetaList *extra_meta, int isv34,
+                         ID3v2Budget *budget)
 {
     ID3v2ExtraMetaGEOB *geob_data = NULL;
     ID3v2ExtraMeta *new_extra     = NULL;
@@ -610,7 +661,8 @@ static void rstrip_spaces(char *buf)
 }
 
 static void read_apic(AVFormatContext *s, AVIOContext *pb, int taglen,
-                      const char *tag, ExtraMetaList *extra_meta, int isv34)
+                      const char *tag, ExtraMetaList *extra_meta, int isv34,
+                      ID3v2Budget *budget)
 {
     int enc, pic_type;
     char mimetype[64] = {0};
@@ -706,12 +758,20 @@ static void free_chapter(void *obj)
 }
 
 static void read_chapter(AVFormatContext *s, AVIOContext *pb, int len,
-                         const char *ttag, ExtraMetaList *extra_meta, int isv34)
+                         const char *ttag, ExtraMetaList *extra_meta, int isv34,
+                         ID3v2Budget *budget)
 {
-    int taglen;
+    int taglen, idlen, left, frames;
     char tag[5];
     ID3v2ExtraMeta *new_extra = NULL;
     ID3v2ExtraMetaCHAP *chap  = NULL;
+
+    /* The element ID is read up to its bound, its end included, which its
+     * text is charged; a byte more is read to tell an ID that ends on the
+     * bound from one that runs past it. */
+    idlen = FFMIN(len, ID3v2_MAX_CHAPTER_ID + 1);
+    if (!take_kept(budget, kept_cost(ttag, idlen)))
+        return;
 
     new_extra = av_mallocz(sizeof(*new_extra));
     if (!new_extra)
@@ -719,8 +779,12 @@ static void read_chapter(AVFormatContext *s, AVIOContext *pb, int len,
 
     chap = &new_extra->data.chap;
 
-    if (decode_str(s, pb, 0, &chap->element_id, &len) < 0)
+    left = idlen;
+    if (decode_str(s, pb, 0, &chap->element_id, &left) < 0)
         goto fail;
+    if (!left && idlen < len)
+        goto fail; /* no end within the bound */
+    len -= idlen - left;
 
     if (len < 16)
         goto fail;
@@ -730,7 +794,14 @@ static void read_chapter(AVFormatContext *s, AVIOContext *pb, int len,
     avio_skip(pb, 8);
 
     len -= 16;
-    while (len > 10) {
+    for (frames = 0; len > 10; frames++) {
+        if (frames >= ID3v2_MAX_CHAPTER_FRAMES ||
+            budget->frames >= ID3v2_MAX_FRAMES) {
+            av_log(s, AV_LOG_WARNING,
+                   "ID3v2 chapter's frames after its %dth skipped.\n", frames);
+            break;
+        }
+        budget->frames++;
         if (avio_read(pb, tag, 4) < 4)
             goto fail;
         tag[4] = 0;
@@ -739,7 +810,7 @@ static void read_chapter(AVFormatContext *s, AVIOContext *pb, int len,
         len -= 10;
         if (taglen < 0 || taglen > len)
             goto fail;
-        if (tag[0] == 'T')
+        if (tag[0] == 'T' && take_kept(budget, kept_cost(tag, taglen)))
             read_ttag(s, pb, taglen, &chap->meta, tag);
         else
             avio_skip(pb, taglen);
@@ -767,7 +838,8 @@ static void free_priv(void *obj)
 }
 
 static void read_priv(AVFormatContext *s, AVIOContext *pb, int taglen,
-                      const char *tag, ExtraMetaList *extra_meta, int isv34)
+                      const char *tag, ExtraMetaList *extra_meta, int isv34,
+                      ID3v2Budget *budget)
 {
     ID3v2ExtraMeta *meta;
     ID3v2ExtraMetaPRIV *priv;
@@ -805,7 +877,7 @@ typedef struct ID3v2EMFunc {
     const char *tag4;
     void (*read)(AVFormatContext *s, AVIOContext *pb, int taglen,
                  const char *tag, ExtraMetaList *extra_meta,
-                 int isv34);
+                 int isv34, ID3v2Budget *budget);
     void (*free)(void *obj);
 } ID3v2EMFunc;
 
@@ -836,9 +908,40 @@ static const ID3v2EMFunc *get_extra_meta_func(const char *tag, int isv34)
     return NULL;
 }
 
+/**
+ * Return 1 if tag names a picture frame: APIC, or PIC in ID3v2.2.
+ */
+static int is_picture_frame(const char *tag, int isv34)
+{
+    return isv34 ? !memcmp(tag, "APIC", 4) : !memcmp(tag, "PIC", 3);
+}
+
+/**
+ * Return 1 if tag names a chapter frame, as get_extra_meta_func takes one.
+ */
+static int is_chapter_frame(const char *tag, int isv34)
+{
+    return !memcmp(tag, "CHAP", isv34 ? 4 : 3);
+}
+
+/**
+ * Return where the input read through pb ends, or -1 where that is not known.
+ * A context reading from memory holds the whole of its input.
+ */
+static int64_t input_end(AVIOContext *pb)
+{
+    int64_t size;
+
+    if (!pb->read_packet && !pb->write_flag)
+        return pb->pos;
+    size = avio_size(pb);
+    return size > 0 ? size : -1;
+}
+
 static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
                         AVFormatContext *s, int len, uint8_t version,
-                        uint8_t flags, ExtraMetaList *extra_meta)
+                        uint8_t flags, ExtraMetaList *extra_meta,
+                        ID3v2Budget *budget)
 {
     int isv34, unsync;
     unsigned tlen;
@@ -854,6 +957,7 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
     unsigned char *uncompressed_buffer = NULL;
     av_unused int uncompressed_buffer_size = 0;
     const char *comm_frame;
+    int pictures = 0;
 
     if (end > INT64_MAX - len - 10)
         return;
@@ -911,6 +1015,14 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
         int tencr           = 0;
         av_unused unsigned long dlen;
 
+        if (budget->frames >= ID3v2_MAX_FRAMES) {
+            av_log(s, AV_LOG_WARNING,
+                   "ID3v2 frames after the %dth of a read skipped.\n",
+                   ID3v2_MAX_FRAMES);
+            break;
+        }
+        budget->frames++;
+
         if (isv34) {
             if (avio_read(pb, tag, 4) < 4)
                 break;
@@ -922,7 +1034,15 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
                  * so check the next tag to see which one to use */
                 tlen = avio_rb32(pb);
                 if (tlen > 0x7f) {
-                    if (tlen < len) {
+                    /* Reading ahead to the next frame holds what it reads on
+                     * an input that cannot seek back: only where the size
+                     * read as plain bytes fits what is left of the input, and,
+                     * on an input that cannot seek, a picture as kept. */
+                    if (tlen < len &&
+                        (budget->input_end < 0 ||
+                         2 + (int64_t)tlen <= budget->input_end - avio_tell(pb)) &&
+                        ((pb->seekable & AVIO_SEEKABLE_NORMAL) ||
+                         tlen <= ID3v2_MAX_PICTURE_SIZE)) {
                         int64_t cur = avio_tell(pb);
 
                         if (ffio_ensure_seekback(pb, 2 /* tflags */ + tlen + 4 /* next tag */))
@@ -951,6 +1071,13 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
 
         if (len < 0)
             break;
+
+        if (budget->input_end >= 0 && tlen > budget->input_end - avio_tell(pb)) {
+            av_log(s, AV_LOG_WARNING,
+                   "ID3v2 frame %s of %u bytes runs past the end of the input, "
+                   "the rest of the tag skipped.\n", tag, tlen);
+            break;
+        }
 
         next = avio_tell(pb) + tlen;
 
@@ -990,7 +1117,57 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
                    !strcmp(tag, comm_frame) ||
                    (extra_meta &&
                     (extra_func = get_extra_meta_func(tag, isv34)))) {
+            int picture = extra_meta && is_picture_frame(tag, isv34);
+            int chapter = extra_meta && !picture && is_chapter_frame(tag, isv34);
+            int64_t size = tlen, capacity = 0;
+
             pbx = pb;
+
+            if (tcomp) {
+                /* ID3v2.4 states a syncsafe length, which FFmpeg reads as
+                 * plain bytes: a bound takes the smaller reading, and the
+                 * output holds the larger, within the bounds. */
+                int64_t low = dlen, high = dlen, limit;
+
+                if (version == 4 && (tflags & ID3v2_FLAG_DATALEN)) {
+                    int64_t safe = size_to_syncsafe(dlen);
+                    low  = FFMIN(low, safe);
+                    high = FFMAX(high, safe);
+                }
+                limit = FFMIN(picture ? ID3v2_MAX_INFLATED_PICTURE : ID3v2_MAX_INFLATED_OTHER,
+                              (int64_t)tlen * ID3v2_MAX_INFLATE_RATIO);
+                limit = FFMIN(limit, ID3v2_MAX_INFLATED_TOTAL - budget->inflated_size);
+                if (!picture && !chapter)
+                    limit = FFMIN(limit, (ID3v2_MAX_KEPT_SIZE - budget->kept_size) /
+                                         kept_cost(tag, 1));
+                if (low > limit) {
+                    av_log(s, AV_LOG_WARNING,
+                           "Compressed frame %s of %u bytes stating %"PRId64" "
+                           "decompressed skipped.\n", tag, tlen, low);
+                    goto seek;
+                }
+                size     = low;
+                capacity = FFMIN(high, limit);
+            }
+
+            if (picture &&
+                (size > ID3v2_MAX_PICTURE_SIZE ||
+                 pictures >= ID3v2_MAX_PICTURES_PER_TAG ||
+                 budget->pictures_size + size > ID3v2_MAX_PICTURES_SIZE)) {
+                av_log(s, AV_LOG_WARNING,
+                       "Attached picture of %"PRId64" bytes skipped, "
+                       "past the pictures an ID3v2 read keeps.\n", size);
+                goto seek;
+            }
+            if (!picture && !chapter &&
+                !take_kept(budget, kept_cost(tag, tcomp ? capacity : size))) {
+                av_log(s, AV_LOG_WARNING,
+                       "ID3v2 frame %s of %"PRId64" bytes skipped, past what "
+                       "a read keeps.\n", tag, size);
+                goto seek;
+            }
+            if (tcomp)
+                budget->inflated_size += capacity;
 
             if (unsync || tunsync || tcomp) {
                 av_fast_malloc(&buffer, &buffer_size, tlen);
@@ -1028,8 +1205,7 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
 
                 if (tlen <= 0)
                     goto seek;
-                if (dlen / 32768 > tlen)
-                    goto seek;
+                dlen = capacity;
 
                 av_fast_malloc(&uncompressed_buffer, &uncompressed_buffer_size, dlen);
                 if (!uncompressed_buffer) {
@@ -1082,9 +1258,16 @@ static void id3v2_parse(AVIOContext *pb, AVDictionary **metadata,
                 read_uslt(s, pbx, tlen, metadata);
             else if (!strcmp(tag, comm_frame))
                 read_comment(s, pbx, tlen, metadata);
-            else
+            else {
+                ID3v2ExtraMeta *last = extra_meta->tail;
+
                 /* parse special meta tag */
-                extra_func->read(s, pbx, tlen, tag, extra_meta, isv34);
+                extra_func->read(s, pbx, tlen, tag, extra_meta, isv34, budget);
+                if (is_picture_frame(tag, isv34) && extra_meta->tail != last) {
+                    pictures++;
+                    budget->pictures_size += extra_meta->tail->data.apic.buf->size;
+                }
+            }
         } else if (!tag[0]) {
             if (tag[1])
                 av_log(s, AV_LOG_WARNING, "invalid frame id, assuming padding\n");
@@ -1117,6 +1300,7 @@ static void id3v2_read_internal(AVIOContext *pb, AVDictionary **metadata,
     int len, ret;
     uint8_t buf[ID3v2_HEADER_SIZE];
     ExtraMetaList extra_meta = { NULL };
+    ID3v2Budget budget = { 0 };
     int found_header;
     int64_t start, off;
 
@@ -1125,6 +1309,32 @@ static void id3v2_read_internal(AVIOContext *pb, AVDictionary **metadata,
 
     if (max_search_size && max_search_size < ID3v2_HEADER_SIZE)
         return;
+
+    budget.input_end = input_end(pb);
+    {
+        const AVDictionaryEntry *e = NULL;
+
+        while ((e = av_dict_iterate(*metadata, e))) {
+            budget.frames++;
+            budget.kept_size += strlen(e->key) + strlen(e->value);
+        }
+    }
+    if (s) {
+        for (unsigned i = 0; i < s->nb_streams; i++)
+            if (s->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC)
+                budget.pictures_size += s->streams[i]->attached_pic.size;
+        /* A read's chapters are merged into those of the same number a read
+         * before made, so their frames count against it too. */
+        for (unsigned i = 0; i < s->nb_chapters; i++) {
+            const AVDictionaryEntry *e = NULL;
+
+            budget.frames++;
+            while ((e = av_dict_iterate(s->chapters[i]->metadata, e))) {
+                budget.frames++;
+                budget.kept_size += strlen(e->key) + strlen(e->value);
+            }
+        }
+    }
 
     start = avio_tell(pb);
     do {
@@ -1150,7 +1360,7 @@ static void id3v2_read_internal(AVIOContext *pb, AVDictionary **metadata,
                   ((buf[8] & 0x7f) << 7) |
                    (buf[9] & 0x7f);
             id3v2_parse(pb, metadata, s, len, buf[3], buf[5],
-                        extra_metap ? &extra_meta : NULL);
+                        extra_metap ? &extra_meta : NULL, &budget);
         } else {
             avio_seek(pb, off, SEEK_SET);
         }
