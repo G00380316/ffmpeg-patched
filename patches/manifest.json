@@ -78,6 +78,13 @@
       "patch_sha256": "320f32aec149caa4b65a4564b3537b7cdbaf0fa39ac4d6cdead08a9b10321f67",
       "upstream_sha256": "ead550723f5658c378fe85708f02efe4418266377e706607bd3324efc1b3e0dd",
       "patched_sha256": "c316e339cf4cf082314e77ae6f75e46436ae8da3939f670fd1dbb09895d8283d"
+    },
+    {
+      "name": "mpegts-id3-bounded.patch",
+      "target": "libavformat/mpegts.c",
+      "patch_sha256": "ae3604e179978b2bd6dc2dde4610052e5a418ea3726fdfaf54c6967d1a0cb7e1",
+      "upstream_sha256": "7d2870eb01c67cc20b7c6f642348785ee0472a010bb011c98c4532b11743c35b",
+      "patched_sha256": "374cec2c26bad2680fbe9ef4a45e99d091a2f2113e519e8a685a526504a44a6b"
     }
   ]
 }

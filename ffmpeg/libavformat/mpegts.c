@@ -198,6 +198,11 @@ struct MpegTSContext {
 
     AVStream *epg_stream;
     AVBufferPool* pools[32];
+
+    /** What timed ID3 tags have set in the streams' metadata: keys added,
+     * and bytes of keys and values. */
+    int timed_id3_entries;
+    int64_t timed_id3_size;
 };
 
 #define MPEGTS_OPTIONS \
@@ -1043,7 +1048,64 @@ static void new_data_packet(const uint8_t *buffer, int len, AVPacket *pkt)
     pkt->size = len;
 }
 
-static int timed_id3_update_metadata(AVStream *s, AVPacket *pkt)
+/* What timed ID3 tags set in their streams' metadata, counted over all the
+ * context's streams as the tags set it: no value of more than the third
+ * bound; new keys and longer values while the tags have set fewer than the
+ * first two; and, past them, a value of up to the fourth, a title, replacing
+ * the one its key names. */
+#define TIMED_ID3_MAX_ENTRIES  256
+#define TIMED_ID3_MAX_METADATA (1 << 20)
+#define TIMED_ID3_MAX_VALUE    (64 << 10)
+#define TIMED_ID3_SHORT_VALUE  256
+
+/**
+ * Merge src into *dst as av_dict_copy() does, within bounds on what such
+ * merges have added, which *entries and *size count and keep up to date:
+ * keys added, and the bytes by which keys and values grew what was held,
+ * never less than the merges hold. A value of more than max_value bytes is
+ * left out; a new key is added while fewer than max_entries have been and
+ * the bytes stay within max_size; a longer value replaces the one its key
+ * names while the bytes stay within max_size; and a value of up to
+ * short_value bytes, or one no longer than it replaces, always replaces it,
+ * so a title goes on changing. Past max_size, what is held grows so by at
+ * most short_value bytes for each entry. What other code sets in *dst, as a
+ * stream's language, is not counted.
+ */
+static int merge_metadata_bounded(AVDictionary **dst, const AVDictionary *src,
+                                  int *entries, int64_t *size,
+                                  int max_entries, int64_t max_size,
+                                  int64_t max_value, int64_t short_value)
+{
+    const AVDictionaryEntry *e = NULL, *old;
+    int ret;
+
+    while ((e = av_dict_iterate(src, e))) {
+        int64_t length = strlen(e->value), grows;
+
+        if (length > max_value)
+            continue;
+        if ((old = av_dict_get(*dst, e->key, NULL, 0))) {
+            grows = length - (int64_t)strlen(old->value);
+            if (length > short_value && grows > 0 && *size + grows > max_size)
+                continue;
+        } else {
+            grows = strlen(e->key) + length;
+            if (*entries >= max_entries || *size + grows > max_size)
+                continue;
+        }
+        if ((ret = av_dict_set(dst, e->key, e->value, 0)) < 0)
+            return ret;
+        if (!old)
+            (*entries)++;
+        /* A shorter value gives nothing back: the one it replaces may be one
+         * other code set, as a language, which was never counted. */
+        if (grows > 0)
+            *size += grows;
+    }
+    return 0;
+}
+
+static int timed_id3_update_metadata(MpegTSContext *ts, AVStream *s, AVPacket *pkt)
 {
     FFIOContext id3_buf;
     ID3v2ExtraMeta *extra_meta = NULL;
@@ -1058,7 +1120,12 @@ static int timed_id3_update_metadata(AVStream *s, AVPacket *pkt)
     if (ret < 0 || !av_dict_count(metadata))
         goto end;
 
-    ret = av_dict_copy(&s->metadata, metadata, 0);
+    /* Counted over the context's streams together, and only what the tags
+     * set: not the languages and other entries a multiplex's streams hold. */
+    ret = merge_metadata_bounded(&s->metadata, metadata,
+                                 &ts->timed_id3_entries, &ts->timed_id3_size,
+                                 TIMED_ID3_MAX_ENTRIES, TIMED_ID3_MAX_METADATA,
+                                 TIMED_ID3_MAX_VALUE, TIMED_ID3_SHORT_VALUE);
     if (ret == 0)
         s->event_flags |= AVSTREAM_EVENT_FLAG_METADATA_UPDATED;
 
@@ -1122,7 +1189,7 @@ static int new_pes_packet(PESContext *pes, AVPacket *pkt)
     *sd = pes->stream_id;
 
     if (pes->st->codecpar->codec_id == AV_CODEC_ID_TIMED_ID3) {
-        int ret = timed_id3_update_metadata(pes->st, pkt);
+        int ret = timed_id3_update_metadata(pes->ts, pes->st, pkt);
         if (ret < 0)
             return ret;
     }
