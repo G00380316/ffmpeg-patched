@@ -7,7 +7,7 @@ modify a library and use their own build of it.
 
 | Framework | Library | Source |
 | --- | --- | --- |
-| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the nine changes below, and dav1d 1.5.4 with one, linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
+| `GPlayerFFmpegBinary.framework` | FFmpeg 9.0.2 with the twelve changes below, and dav1d 1.5.4 with one, linked in | `ffmpeg/`, `patches/`, `build-ffmpeg.sh` |
 | `GPlayerFriBidiBinary.framework` | GNU FriBidi 1.0.16, unmodified | `build-fribidi.sh` (fetches the release) |
 
 ## What is here
@@ -17,7 +17,7 @@ modify a library and use their own build of it.
   (`https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz`, SHA-256
   `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`)
   unchanged, and each following commit applies one patch.
-- `patches/` holds the nine FFmpeg patches and `manifest.json`, which records
+- `patches/` holds the twelve FFmpeg patches and `manifest.json`, which records
   for each the file it changes and the SHA-256 of the patch, of that file as
   released and of the file once patched; and the one dav1d patch, with
   `dav1d-manifest.json` recording the same for it.
@@ -26,8 +26,8 @@ modify a library and use their own build of it.
 
 ## The changes to FFmpeg
 
-Six are in libavformat, the seventh and ninth in libavcodec and the eighth in
-libavutil. Each applies with
+Nine are in libavformat (the first six and the last three), the seventh and
+ninth in libavcodec and the eighth in libavutil. Each applies with
 `patch -p1 --fuzz=0` to the released file, but the sixth, which applies to the
 fourth's `libavformat/matroskadec.c`: a file two patches change is changed by
 them in turn, in the manifest's order, and holds the last one's result.
@@ -108,6 +108,28 @@ them in turn, in the manifest's order, and holds the last one's result.
 9. **`frame-thread-worker-qos.patch`** (`libavcodec/pthread_frame.c`). On Apple
    platforms, create frame-thread workers with the same user-interactive
    class, for the same reason.
+10. **`id3v2-bounded.patch`** (`libavformat/id3v2.c`). Bound what the ID3v2
+    reader allocates and keeps over one read, every bound checked before the
+    allocation it guards, with what the dictionary and the context's pictures
+    and chapters already hold counted against it: 8,192 frames, 16 MiB of
+    frames other than pictures, a picture of at most 64 MiB and 128 MiB of
+    pictures, compressed frames decompressing to at most 64 times their size,
+    and a frame larger than what is left of the input ends its tag. A few
+    hundred kilobytes of tag had made the reader keep hundreds of megabytes.
+11. **`aac-id3-bounded.patch`** (`libavformat/aacdec.c`). Bound what the ADTS
+    AAC demuxer holds of an ID3v2 tag between its frames, which it held whole
+    up to the 256 MiB a header can state: a tag over 16 MiB on an input of
+    known size is passed over; a large tag on an input of unknown size, as a
+    station's stream, or one stating more than the input holds, is walked
+    frame by frame, small frames kept for the reader and a cover passed over
+    unread. Later tags set at most 256 new keys and 1 MiB in the metadata; a
+    value of up to 256 bytes, a title, always replaces its key's.
+12. **`mpegts-id3-bounded.patch`** (`libavformat/mpegts.c`). Bound what timed
+    ID3 tags set in their streams' metadata, counted over all the context's
+    streams as the tags set it: at most 256 new keys and 1 MiB, a value over
+    64 KiB left out, and a value of up to 256 bytes always replacing its
+    key's. Only what the tags set counts, not the languages a multiplex's
+    streams carry, and a stream turned into another kind frees nothing.
 
 ## The change to dav1d
 
